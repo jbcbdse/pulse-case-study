@@ -1,0 +1,55 @@
+# MongoDB Community 8.2+ with mongot for local vector/search support.
+#
+# Connect from your machine (Compass, mongosh, scripts):
+#   mongodb://127.0.0.1:27017/?replicaSet=rs0
+# Or with direct connection (also works):
+#   mongodb://127.0.0.1:27017/?directConnection=true
+services:
+  mongod:
+    image: mongodb/mongodb-community-server:8.2.3-ubi9
+    container_name: signalboard-mongod
+    command: ["mongod", "--config", "/etc/mongod.conf", "--replSet", "rs0"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - ./docker/mongod.conf:/etc/mongod.conf:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  mongo-init:
+    image: mongodb/mongodb-community-server:8.2.3-ubi9
+    container_name: signalboard-mongo-init
+    depends_on:
+      mongod:
+        condition: service_healthy
+    network_mode: service:mongod
+    volumes:
+      - ./docker/init-replica-set.js:/init-replica-set.js:ro
+    entrypoint: ["mongosh", "--file", "/init-replica-set.js"]
+    restart: "no"
+
+  mongot:
+    image: mongodb/mongodb-community-search:0.53.1
+    container_name: signalboard-mongot
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["--config=/mongot-community/config.default.yml", "--internalListAllIndexesForTesting=true"]
+    ports:
+      - "27028:27028"
+    volumes:
+      - mongot_data:/data/mongot
+      - ./docker/mongot.yml:/mongot-community/config.default.yml:ro
+
+volumes:
+  mongodb_data:
+  mongot_data:
